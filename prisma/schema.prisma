@@ -1,0 +1,1157 @@
+generator client {
+  provider = "prisma-client-js"
+}
+
+datasource db {
+  provider = "sqlite"
+  url      = env("DATABASE_URL")
+}
+
+// ============ AUTH & USERS ============
+model User {
+  id                    String   @id @default(cuid())
+  username              String   @unique
+  passwordHash          String
+  name                  String
+  role                  String   @default("staff")
+  phone                 String?
+  email                 String?
+  failedLoginAttempts   Int      @default(0)
+  lockedUntil           DateTime?
+  mustChangePassword    Boolean  @default(false)
+  lastLoginAt           DateTime?
+  createdAt             DateTime @default(now())
+  updatedAt             DateTime @updatedAt
+  employee              Employee?
+}
+
+model AuditLog {
+  id        String   @id @default(cuid())
+  userId    String
+  userName  String
+  action    String
+  entity    String
+  entityId  String?
+  before    String?
+  after     String?
+  ip        String?
+  at        DateTime @default(now())
+
+  @@index([entity, entityId])
+  @@index([userId, at])
+  @@index([at])
+}
+
+// ============ BRANCH ============
+model Branch {
+  id          String   @id @default(cuid())
+  name        String
+  address     String?
+  phone       String?
+  currency    String   @default("PKR")
+  taxRate     Float    @default(0.05)
+  taxInclusive Boolean @default(false)
+  isActive    Boolean  @default(true)
+  createdAt   DateTime @default(now())
+}
+
+// ============ MENU ============
+model MenuCategory {
+  id          String      @id @default(cuid())
+  name        String
+  emoji       String?
+  sortOrder   Int         @default(0)
+  branchId    String?
+  deletedAt   DateTime?
+  items       MenuItem[]
+  createdAt   DateTime    @default(now())
+  updatedAt   DateTime    @updatedAt
+
+  @@index([branchId])
+}
+
+model MenuItem {
+  id            String   @id @default(cuid())
+  name          String
+  description   String?
+  price         Int
+  cost          Int      @default(0)
+  emoji         String?
+  categoryId    String
+  category      MenuCategory @relation(fields: [categoryId], references: [id])
+  station       String   @default("General")
+  isAvailable   Boolean  @default(true)
+  sortOrder     Int      @default(0)
+  branchId      String?
+  isVegetarian  Boolean  @default(false)
+  isVegan       Boolean  @default(false)
+  spiceLevel    Int      @default(0)
+  allergens     String?
+  calories      Int?
+  protein       Float?
+  fat           Float?
+  carbs         Float?
+  preparationTime Int?
+  barcode       String?
+  deletedAt     DateTime?
+  createdAt     DateTime @default(now())
+  updatedAt     DateTime @updatedAt
+  recipes       Recipe[]
+  orderItems    OrderItem[]
+  modifierGroups ModifierGroup[]
+  comboItems    ComboMealItem[]
+
+  @@index([categoryId])
+  @@index([station])
+  @@index([branchId, isAvailable])
+}
+
+model ModifierGroup {
+  id          String   @id @default(cuid())
+  menuItemId  String
+  menuItem    MenuItem @relation(fields: [menuItemId], references: [id], onDelete: Cascade)
+  name        String
+  required    Boolean  @default(false)
+  multiple    Boolean  @default(false)
+  sortOrder   Int      @default(0)
+  options     ModifierOption[]
+
+  @@index([menuItemId])
+}
+
+model ModifierOption {
+  id          String   @id @default(cuid())
+  groupId     String
+  group       ModifierGroup @relation(fields: [groupId], references: [id], onDelete: Cascade)
+  name        String
+  priceDelta  Int      @default(0)
+  isDefault   Boolean  @default(false)
+
+  @@index([groupId])
+}
+
+// ============ RECIPES ============
+model Recipe {
+  id          String             @id @default(cuid())
+  menuItemId  String
+  menuItem    MenuItem           @relation(fields: [menuItemId], references: [id], onDelete: Cascade)
+  yield       Float              @default(1)
+  ingredients RecipeIngredient[]
+  createdAt   DateTime           @default(now())
+  updatedAt   DateTime           @updatedAt
+
+  @@index([menuItemId])
+}
+
+model RecipeIngredient {
+  id            String         @id @default(cuid())
+  recipeId      String
+  recipe        Recipe         @relation(fields: [recipeId], references: [id], onDelete: Cascade)
+  inventoryItemId String
+  inventoryItem InventoryItem  @relation(fields: [inventoryItemId], references: [id])
+  quantity      Float
+  unit          String
+}
+
+// ============ PROMOTIONS / COMBOS / HAPPY HOURS ============
+model Promotion {
+  id            String   @id @default(cuid())
+  name          String
+  type          String   // combo | happy_hour | time_based | discount_code
+  status        String   @default("active") // active | inactive | expired
+  discountType  String   // percentage | fixed | bogo
+  discountValue Float    @default(0)
+  startDate     DateTime?
+  endDate       DateTime?
+  dayOfWeek     Int?     // 0-6, null = every day
+  startTime     String?  // HH:mm
+  endTime       String?  // HH:mm
+  code          String?  // for discount codes
+  minOrder      Int      @default(0)
+  maxUses       Int      @default(0)
+  usesCount     Int      @default(0)
+  branchId      String?
+  createdAt     DateTime @default(now())
+  updatedAt     DateTime @updatedAt
+
+  @@index([type, status])
+  @@index([code])
+}
+
+model ComboMeal {
+  id          String   @id @default(cuid())
+  name        String
+  price       Int      // in paisa
+  description String?
+  isActive    Boolean  @default(true)
+  branchId    String?
+  items       ComboMealItem[]
+  createdAt   DateTime @default(now())
+  updatedAt   DateTime @updatedAt
+
+  @@index([isActive])
+}
+
+model ComboMealItem {
+  id          String   @id @default(cuid())
+  comboId     String
+  combo       ComboMeal @relation(fields: [comboId], references: [id], onDelete: Cascade)
+  menuItemId  String
+  menuItem    MenuItem  @relation(fields: [menuItemId], references: [id])
+  quantity    Int      @default(1)
+
+  @@index([comboId])
+}
+
+// ============ TABLES ============
+model DiningTable {
+  id        String  @id @default(cuid())
+  name      String
+  seats     Int     @default(4)
+  status    String  @default("open")
+  location  String?
+  x         Int     @default(0)
+  y         Int     @default(0)
+  width     Int     @default(120)
+  height    Int     @default(80)
+  shape     String  @default("rect")
+  branchId  String?
+  sectionId String?
+  section   TableSection? @relation(fields: [sectionId], references: [id])
+  deletedAt DateTime?
+  orders    Order[]
+  reservations Reservation[]
+
+  @@index([branchId])
+  @@index([sectionId])
+}
+
+model TableSection {
+  id        String  @id @default(cuid())
+  name      String
+  color     String  @default("#3b82f6")
+  waiterId  String?
+  waiter    Employee? @relation(fields: [waiterId], references: [id], onDelete: SetNull)
+  branchId  String?
+  tables    DiningTable[]
+}
+
+// ============ RESERVATIONS ============
+model Reservation {
+  id          String   @id @default(cuid())
+  customerName String
+  customerPhone String?
+  customerId  String?
+  customer    Customer? @relation(fields: [customerId], references: [id])
+  partySize   Int
+  tableId     String?
+  table       DiningTable? @relation(fields: [tableId], references: [id])
+  reservedAt  DateTime
+  durationMins Int     @default(90)
+  status      String   @default("confirmed")
+  deposit     Int      @default(0)
+  notes       String?
+  createdBy   String
+  createdAt   DateTime @default(now())
+  updatedAt   DateTime @updatedAt
+
+  @@index([reservedAt, status])
+  @@index([customerId])
+  @@index([tableId])
+}
+
+// ============ CUSTOMERS ============
+model Customer {
+  id            String   @id @default(cuid())
+  name          String
+  phone         String?  @unique
+  email         String?
+  address       String?
+  type          String   @default("dine_in")
+  loyaltyPoints Int      @default(0)
+  loyaltyTier   String   @default("bronze")
+  birthday      DateTime?
+  anniversary   DateTime?
+  notes         String?
+  branchId      String?
+  deletedAt     DateTime?
+  createdAt     DateTime @default(now())
+  updatedAt     DateTime @updatedAt
+  orders        Order[]
+  tabs          CustomerTab[]
+  chats         ChatMessage[]
+  reservations  Reservation[]
+  feedback      CustomerFeedback[]
+  giftCards     GiftCard[]
+
+  @@index([branchId])
+  @@index([loyaltyTier])
+}
+
+model LoyaltyTier {
+  id              String   @id @default(cuid())
+  name            String
+  minPoints       Int
+  pointEarnRate   Float    @default(1.0)
+  redeemRate      Float    @default(1.0)
+  perkDescription String?
+  color           String   @default("#92400e")
+}
+
+model CustomerFeedback {
+  id          String   @id @default(cuid())
+  customerId  String
+  customer    Customer @relation(fields: [customerId], references: [id], onDelete: Cascade)
+  rating      Int
+  category    String
+  comments    String?
+  resolvedAt  DateTime?
+  resolvedBy  String?
+  createdAt   DateTime @default(now())
+
+  @@index([customerId])
+  @@index([resolvedAt])
+}
+
+model GiftCard {
+  id              String   @id @default(cuid())
+  code            String   @unique
+  initialBalance  Int
+  balance         Int
+  customerId      String?
+  customer        Customer? @relation(fields: [customerId], references: [id])
+  soldAt          DateTime @default(now())
+  expiresAt       DateTime?
+  isActive        Boolean  @default(true)
+
+  @@index([customerId])
+}
+
+model CustomerTab {
+  id          String   @id @default(cuid())
+  customerId  String
+  customer    Customer @relation(fields: [customerId], references: [id])
+  amount      Int
+  paid        Int      @default(0)
+  status      String   @default("open")
+  notes       String?
+  version     Int      @default(0)
+  createdAt   DateTime @default(now())
+  updatedAt   DateTime @updatedAt
+
+  @@index([customerId, status])
+}
+
+// ============ ORDERS ============
+model Order {
+  id            String       @id @default(cuid())
+  number        Int          @unique
+  customerId    String?
+  customer      Customer?    @relation(fields: [customerId], references: [id])
+  tableId       String?
+  table         DiningTable? @relation(fields: [tableId], references: [id])
+  orderType     String       @default("dine_in")
+  status        String       @default("new")
+  paymentMethod String?
+  subtotal      Int          @default(0)
+  tax           Int          @default(0)
+  discount      Int          @default(0)
+  serviceCharge Int          @default(0)
+  tip           Int          @default(0)
+  total         Int          @default(0)
+  loyaltyRedeem Int          @default(0)
+  notes         String?
+  voidReason    String?
+  cancelledBy   String?
+  cancelledAt   DateTime?
+  paidAt        DateTime?
+  servedAt      DateTime?
+  sentAt        DateTime?
+  version       Int          @default(0)
+  branchId      String?
+  createdBy     String
+  createdAt     DateTime     @default(now())
+  updatedAt     DateTime     @updatedAt
+  items         OrderItem[]
+  payments      Payment[]
+  deletedAt     DateTime?
+
+  @@index([customerId, status])
+  @@index([tableId, status])
+  @@index([status, createdAt])
+  @@index([createdAt])
+  @@index([branchId])
+}
+
+model OrderItem {
+  id            String   @id @default(cuid())
+  orderId       String
+  order         Order    @relation(fields: [orderId], references: [id], onDelete: Cascade)
+  itemId        String
+  itemName      String
+  itemPrice     Int
+  quantity      Int
+  status        String   @default("pending")
+  notes         String?
+  voidReason    String?
+  menuItem      MenuItem? @relation(fields: [itemId], references: [id])
+  modifiers     OrderItemModifier[]
+
+  @@index([orderId])
+  @@index([itemId])
+}
+
+model OrderItemModifier {
+  id            String   @id @default(cuid())
+  orderItemId   String
+  orderItem     OrderItem @relation(fields: [orderItemId], references: [id], onDelete: Cascade)
+  groupName     String
+  optionName    String
+  priceDelta    Int      @default(0)
+}
+
+model Payment {
+  id            String   @id @default(cuid())
+  orderId       String
+  order         Order    @relation(fields: [orderId], references: [id], onDelete: Cascade)
+  method        String
+  amount        Int
+  tipAmount     Int      @default(0)
+  reference     String?
+  receivedBy    String
+  receivedAt    DateTime @default(now())
+
+  @@index([orderId])
+  @@index([receivedAt])
+}
+
+model Tip {
+  id            String   @id @default(cuid())
+  orderId       String
+  amount        Int
+  method        String
+  distribution  TipDistribution[]
+  createdAt     DateTime @default(now())
+
+  @@index([orderId])
+}
+
+model TipDistribution {
+  id            String   @id @default(cuid())
+  tipId         String
+  tip           Tip      @relation(fields: [tipId], references: [id], onDelete: Cascade)
+  employeeId    String
+  employee      Employee @relation(fields: [employeeId], references: [id], onDelete: Cascade)
+  sharePercent  Float
+  amount        Int
+  paidOut       Boolean  @default(false)
+  paidAt        DateTime?
+
+  @@index([employeeId, paidOut])
+}
+
+// ============ INVENTORY ============
+model InventoryItem {
+  id          String          @id @default(cuid())
+  name        String
+  unit        String
+  quantity    Float           @default(0)
+  minQuantity Float           @default(0)
+  maxQuantity Float           @default(0)
+  reorderQty  Float           @default(0)
+  costPerUnit Int             @default(0)
+  category    String?
+  branchId    String?
+  deletedAt   DateTime?
+  updatedAt   DateTime        @updatedAt
+  movements   StockMovement[]
+  counts      StockCountItem[]
+  waste       WasteEntry[]
+  recipeItems RecipeIngredient[]
+  batches     StockBatch[]
+
+  @@index([branchId])
+  @@index([category])
+}
+
+model StockBatch {
+  id            String   @id @default(cuid())
+  inventoryItemId String
+  inventoryItem InventoryItem @relation(fields: [inventoryItemId], references: [id], onDelete: Cascade)
+  batchNumber   String?
+  quantity      Float    @default(0)
+  costPerUnit   Int
+  receivedAt    DateTime @default(now())
+  expiresAt     DateTime?
+  supplierId    String?
+
+  @@index([inventoryItemId, expiresAt])
+}
+
+model StockMovement {
+  id        String         @id @default(cuid())
+  itemId    String
+  item      InventoryItem  @relation(fields: [itemId], references: [id])
+  type      String
+  quantity  Float
+  reason    String?
+  refType   String?
+  refId     String?
+  batchId   String?
+  createdBy String
+  createdAt DateTime       @default(now())
+
+  @@index([itemId, createdAt])
+  @@index([type, createdAt])
+  @@index([refType, refId])
+}
+
+model StockCount {
+  id          String            @id @default(cuid())
+  name        String
+  status      String            @default("open")
+  notes       String?
+  createdBy   String
+  branchId    String?
+  createdAt   DateTime          @default(now())
+  completedAt DateTime?
+  items       StockCountItem[]
+
+  @@index([status])
+}
+
+model StockCountItem {
+  id           String        @id @default(cuid())
+  countId      String
+  count        StockCount    @relation(fields: [countId], references: [id], onDelete: Cascade)
+  itemId       String
+  item         InventoryItem @relation(fields: [itemId], references: [id])
+  systemQty    Float
+  countedQty   Float?
+  variance     Float?
+  notes        String?
+
+  @@index([countId])
+  @@index([itemId])
+}
+
+model WasteEntry {
+  id        String         @id @default(cuid())
+  itemId    String
+  item      InventoryItem  @relation(fields: [itemId], references: [id])
+  quantity  Float
+  reason    String
+  reasonCode String @default("other")
+  notes     String?
+  costLoss  Int      @default(0)
+  createdBy String
+  createdAt DateTime       @default(now())
+
+  @@index([itemId, createdAt])
+  @@index([reasonCode])
+}
+
+// ============ SUPPLIERS & PURCHASES ============
+model Supplier {
+  id        String           @id @default(cuid())
+  name      String
+  phone     String?
+  email     String?
+  address   String?
+  notes     String?
+  branchId  String?
+  deletedAt DateTime?
+  createdAt DateTime         @default(now())
+  purchaseOrders PurchaseOrder[]
+  performance SupplierPerformance[]
+
+  @@index([branchId])
+}
+
+model SupplierPerformance {
+  id            String   @id @default(cuid())
+  supplierId    String
+  supplier      Supplier @relation(fields: [supplierId], references: [id], onDelete: Cascade)
+  poNumber      Int?
+  orderedAt     DateTime
+  receivedAt    DateTime?
+  leadTimeDays  Int?
+  qualityRating Int?
+  notes         String?
+  createdAt     DateTime @default(now())
+
+  @@index([supplierId])
+}
+
+model PurchaseOrder {
+  id           String              @id @default(cuid())
+  number       Int                 @unique
+  supplierId   String
+  supplier     Supplier            @relation(fields: [supplierId], references: [id])
+  status       String              @default("draft")
+  total        Int                 @default(0)
+  notes        String?
+  createdBy    String
+  branchId     String?
+  createdAt    DateTime            @default(now())
+  updatedAt    DateTime            @updatedAt
+  items        PurchaseOrderItem[]
+
+  @@index([supplierId, status])
+  @@index([branchId])
+}
+
+model PurchaseOrderItem {
+  id        String        @id @default(cuid())
+  poId      String
+  po        PurchaseOrder @relation(fields: [poId], references: [id], onDelete: Cascade)
+  itemId    String
+  itemName  String
+  quantity  Float
+  unitPrice Int
+  total     Int
+  received  Boolean  @default(false)
+  receivedQty Float  @default(0)
+  damagedQty  Float  @default(0)
+  batchNumber String?
+  expiryDate  DateTime?
+
+  @@index([poId])
+}
+
+// ============ FINANCE ============
+model Vendor {
+  id        String           @id @default(cuid())
+  name      String
+  phone     String?
+  email     String?
+  address   String?
+  taxId     String?
+  notes     String?
+  balance   Int              @default(0)
+  branchId  String?
+  deletedAt DateTime?
+  createdAt DateTime         @default(now())
+  bills     VendorBill[]
+  payments  VendorPayment[]
+
+  @@index([branchId])
+}
+
+model VendorBill {
+  id          String         @id @default(cuid())
+  number      String
+  vendorId    String
+  vendor      Vendor         @relation(fields: [vendorId], references: [id])
+  amount      Int
+  paid        Int      @default(0)
+  status      String   @default("unpaid")
+  dueDate     DateTime?
+  notes       String?
+  branchId    String?
+  createdAt   DateTime       @default(now())
+  payments    VendorPayment[]
+
+  @@index([vendorId, status])
+  @@index([dueDate])
+}
+
+model VendorPayment {
+  id        String     @id @default(cuid())
+  vendorId  String
+  vendor    Vendor     @relation(fields: [vendorId], references: [id])
+  billId    String?
+  bill      VendorBill? @relation(fields: [billId], references: [id])
+  amount    Int
+  method    String     @default("cash")
+  chequeNo  String?
+  chequeDate DateTime?
+  reference String?
+  note      String?
+  createdBy String
+  createdAt DateTime   @default(now())
+
+  @@index([vendorId, createdAt])
+  @@index([billId])
+}
+
+model Expense {
+  id        String   @id @default(cuid())
+  category  String
+  amount    Int
+  note      String?
+  date      DateTime @default(now())
+  createdBy String
+  type      String   @default("business")
+  staffId   String?
+  staff     Employee? @relation(fields: [staffId], references: [id])
+  splitBetweenStaff Int?
+  paymentMethod String @default("cash")
+  branchId  String?
+  createdAt DateTime @default(now())
+
+  @@index([type, date])
+  @@index([staffId])
+  @@index([branchId, date])
+}
+
+model PettyCash {
+  id          String   @id @default(cuid())
+  type        String   // opening | voucher | topup
+  amount      Int
+  description String?
+  voucherNo   String?
+  receivedBy  String?
+  date        DateTime @default(now())
+  createdBy   String
+  branchId    String?
+
+  @@index([branchId, date])
+}
+
+model StaffWage {
+  id         String   @id @default(cuid())
+  employeeId String
+  employee   Employee @relation(fields: [employeeId], references: [id], onDelete: Cascade)
+  amount     Int
+  date       DateTime @default(now())
+  note       String?
+  period     String   @default("daily")
+  paymentMethod String @default("cash")
+  createdBy  String
+  createdAt  DateTime @default(now())
+
+  @@index([employeeId, date])
+}
+
+model Asset {
+  id              String   @id @default(cuid())
+  name            String
+  type            String
+  value           Int
+  currentValue    Int      @default(0)
+  depreciationRate Float   @default(0)
+  notes           String?
+  purchaseDate    DateTime?
+  branchId        String?
+  createdAt       DateTime @default(now())
+  updatedAt       DateTime @updatedAt
+
+  @@index([branchId, type])
+}
+
+model Liability {
+  id          String   @id @default(cuid())
+  name        String
+  type        String
+  amount      Int
+  paid        Int      @default(0)
+  notes       String?
+  dueDate     DateTime?
+  branchId    String?
+  createdAt   DateTime @default(now())
+
+  @@index([branchId, type])
+}
+
+model DailyCash {
+  id           String   @id @default(cuid())
+  date         DateTime @unique
+  drawerLabel  String   @default("MAIN")
+  openingCash  Int      @default(0)
+  cashSales    Int      @default(0)
+  cashExpenses Int      @default(0)
+  vendorCashPaid Int    @default(0)
+  cashReceived  Int     @default(0)
+  cashRefunds   Int     @default(0)
+  expectedCash Int      @default(0)
+  countedCash  Int?
+  difference   Int?
+  notes        String?
+  openedBy     String?
+  closedBy     String?
+  closedAt     DateTime?
+  createdAt    DateTime @default(now())
+  updatedAt    DateTime @updatedAt
+
+  @@index([date])
+}
+
+// ============ HR ============
+model Employee {
+  id           String   @id @default(cuid())
+  userId       String?  @unique
+  user         User?    @relation(fields: [userId], references: [id], onDelete: SetNull)
+  name         String
+  phone        String?
+  email        String?
+  role         String
+  salary       Int      @default(0)
+  dailyWage    Int      @default(0)
+  paymentType  String   @default("monthly")
+  hireDate     DateTime @default(now())
+  status       String   @default("active")
+  address      String?
+  cnic         String?
+  dateOfBirth  DateTime?
+  gender       String?
+  emergencyContact String?
+  emergencyContactName String?
+  bankAccount  String?
+  taxId        String?
+  terminationDate DateTime?
+  terminationReason String?
+  featureAccess String?
+  responsibilities String?
+  sectionId    String?
+  branchId     String?
+  deletedAt    DateTime?
+  createdAt    DateTime @default(now())
+  updatedAt    DateTime @updatedAt
+  attendance   Attendance[]
+  shifts       Shift[]
+  salaries     SalaryRecord[]
+  trainings    EmployeeTraining[]
+  reviews      PerformanceReview[]
+  tasks        TaskAssignment[]
+  expenses     Expense[]
+  wages        StaffWage[]
+  tipDistributions TipDistribution[]
+  sections     TableSection[]
+
+  @@index([branchId, status])
+  @@index([role])
+}
+
+model Attendance {
+  id         String   @id @default(cuid())
+  employeeId String
+  employee   Employee @relation(fields: [employeeId], references: [id], onDelete: Cascade)
+  date       DateTime
+  status     String
+  checkIn    DateTime?
+  checkOut   DateTime?
+  lateMinutes Int     @default(0)
+  overtimeHours Float @default(0)
+  breakMinutes Int    @default(0)
+  notes      String?
+  createdAt  DateTime @default(now())
+
+  @@unique([employeeId, date])
+  @@index([date])
+}
+
+model Shift {
+  id          String   @id @default(cuid())
+  employeeId  String
+  employee    Employee @relation(fields: [employeeId], references: [id], onDelete: Cascade)
+  date        DateTime
+  startTime   DateTime
+  endTime     DateTime
+  role        String?
+  notes       String?
+  createdAt   DateTime @default(now())
+
+  @@index([employeeId, date])
+}
+
+model SalaryRecord {
+  id          String   @id @default(cuid())
+  employeeId  String
+  employee    Employee @relation(fields: [employeeId], references: [id], onDelete: Cascade)
+  month       String   // YYYY-MM
+  basic       Int
+  bonus       Int      @default(0)
+  deductions  Int      @default(0)
+  overtime    Int      @default(0)
+  taxWithheld Int      @default(0)
+  tipsAllocated Int    @default(0)
+  net         Int
+  status      String   @default("unpaid")
+  paidAt      DateTime?
+  notes       String?
+  createdAt   DateTime @default(now())
+
+  @@unique([employeeId, month])
+  @@index([status])
+}
+
+model TrainingModule {
+  id          String              @id @default(cuid())
+  title       String
+  description String?
+  category    String?
+  duration    Int?
+  mandatory   Boolean             @default(false)
+  content     String?
+  videoUrl    String?
+  createdAt   DateTime            @default(now())
+  assignments EmployeeTraining[]
+}
+
+model EmployeeTraining {
+  id           String         @id @default(cuid())
+  employeeId   String
+  employee     Employee       @relation(fields: [employeeId], references: [id], onDelete: Cascade)
+  trainingId   String
+  training     TrainingModule @relation(fields: [trainingId], references: [id])
+  status       String         @default("assigned")
+  assignedAt   DateTime       @default(now())
+  completedAt  DateTime?
+  acknowledgedAt DateTime?
+  notes        String?
+
+  @@index([employeeId, status])
+}
+
+model PerformanceReview {
+  id          String   @id @default(cuid())
+  employeeId  String
+  employee    Employee @relation(fields: [employeeId], references: [id], onDelete: Cascade)
+  period      String
+  rating      Int
+  strengths   String?
+  improvements String?
+  goals       String?
+  reviewer    String
+  createdAt   DateTime @default(now())
+
+  @@index([employeeId])
+}
+
+// ============ TASK MANAGER ============
+model Task {
+  id          String           @id @default(cuid())
+  title       String
+  description String?
+  type        String           @default("task")
+  status      String           @default("pending")
+  priority    String           @default("normal")
+  planType    String           @default("today")
+  dueDate     DateTime?
+  recurrence  String?
+  recurrenceDay Int?
+  templateId  String?
+  branchId    String?
+  createdBy   String
+  createdAt   DateTime         @default(now())
+  updatedAt   DateTime @updatedAt
+  assignments TaskAssignment[]
+  checklistItems ChecklistItem[]
+
+  @@index([planType, status])
+  @@index([dueDate])
+  @@index([branchId])
+}
+
+model TaskTemplate {
+  id           String @id @default(cuid())
+  title        String
+  description  String?
+  type         String @default("task")
+  priority     String @default("normal")
+  planType     String @default("today")
+  checklistItems String?
+  branchId     String?
+  createdAt    DateTime @default(now())
+}
+
+model TaskAssignment {
+  id         String   @id @default(cuid())
+  taskId     String
+  task       Task     @relation(fields: [taskId], references: [id], onDelete: Cascade)
+  employeeId String
+  employee   Employee @relation(fields: [employeeId], references: [id], onDelete: Cascade)
+  status     String   @default("assigned")
+  completedAt DateTime?
+
+  @@index([employeeId, status])
+}
+
+model ChecklistItem {
+  id        String   @id @default(cuid())
+  taskId    String
+  task      Task     @relation(fields: [taskId], references: [id], onDelete: Cascade)
+  text      String
+  done      Boolean  @default(false)
+  order     Int      @default(0)
+}
+
+// ============ CHAT ============
+model ChatChannel {
+  id        String        @id @default(cuid())
+  name      String
+  type      String        @default("staff")
+  isGroup   Boolean       @default(false)
+  customerId String?
+  branchId  String?
+  createdAt DateTime      @default(now())
+  messages  ChatMessage[]
+
+  @@index([branchId])
+}
+
+model ChatMessage {
+  id        String       @id @default(cuid())
+  channelId String
+  channel   ChatChannel  @relation(fields: [channelId], references: [id], onDelete: Cascade)
+  senderId  String
+  senderName String
+  senderRole String?
+  customerId String?
+  customer   Customer?   @relation(fields: [customerId], references: [id])
+  text       String
+  readBy     String?
+  createdAt  DateTime     @default(now())
+
+  @@index([channelId, createdAt])
+}
+
+// ============ SETTINGS ============
+model SystemSetting {
+  id    String @id @default(cuid())
+  key   String @unique
+  value String
+  branchId String?
+}
+
+model FeatureFlag {
+  id        String   @id @default(cuid())
+  key       String   @unique
+  label     String
+  emoji     String?
+  enabled   Boolean  @default(true)
+  roles     String   @default("owner,manager")
+  sortOrder Int      @default(0)
+}
+
+// ============ SOPs ============
+model SOP {
+  id          String   @id @default(cuid())
+  title       String
+  category    String   @default("General")
+  content     String
+  steps       String?
+  priority    String   @default("normal")
+  status      String   @default("active")
+  assignedRoles String?
+  branchId    String?
+  createdBy   String
+  createdAt   DateTime @default(now())
+  updatedAt   DateTime @updatedAt
+
+  @@index([category, status])
+  @@index([branchId])
+}
+
+// ============ COMPLIANCE LOGS ============
+model ComplianceLog {
+  id          String   @id @default(cuid())
+  type        String
+  title       String
+  description String?
+  scheduledAt DateTime?
+  completedAt DateTime?
+  completedBy String?
+  status      String   @default("pending")
+  notes       String?
+  attachmentUrl String?
+  branchId    String?
+  createdAt   DateTime @default(now())
+
+  @@index([type, status])
+  @@index([scheduledAt])
+}
+
+// ============ CATERING ============
+model CateringOrder {
+  id           String   @id @default(cuid())
+  customerName String
+  customerPhone String?
+  customerId   String?
+  eventDate    DateTime
+  eventLocation String?
+  guestCount   Int
+  menuSummary  String
+  totalAmount  Int
+  advancePaid  Int      @default(0)
+  status       String   @default("quoted")
+  notes        String?
+  branchId     String?
+  createdBy    String
+  createdAt    DateTime @default(now())
+  updatedAt    DateTime @updatedAt
+
+  @@index([eventDate, status])
+}
+
+// ============ DELIVERY ============
+model DeliveryOrder {
+  id            String   @id @default(cuid())
+  orderId       String?
+  customerName  String
+  customerPhone String
+  address       String
+  driverId      String?
+  status        String   @default("pending")
+  codAmount     Int      @default(0)
+  codCollected  Boolean  @default(false)
+  deliveryFee   Int      @default(0)
+  assignedAt    DateTime?
+  pickedUpAt    DateTime?
+  deliveredAt   DateTime?
+  notes         String?
+  branchId      String?
+  createdAt     DateTime @default(now())
+
+  @@index([status, createdAt])
+  @@index([driverId])
+}
+
+// ============ NOTIFICATIONS ============
+model Notification {
+  id        String   @id @default(cuid())
+  userId    String?
+  type      String
+  title     String
+  body      String
+  link      String?
+  read      Boolean  @default(false)
+  createdAt DateTime @default(now())
+
+  @@index([userId, read])
+  @@index([createdAt])
+}
+
+// ============ PRINTER STATIONS ============
+model PrinterStation {
+  id          String   @id @default(cuid())
+  name        String   // e.g., "Bar Printer", "Kitchen Printer"
+  ipAddress   String?
+  port        Int      @default(9100)
+  paperSize   String   @default("80mm") // 80mm | 58mm | A4
+  type        String   @default("receipt") // receipt | kitchen | report
+  stations    String?  // JSON array of kitchen stations this printer handles (e.g., ["Grill","Tandoor"])
+  isActive    Boolean  @default(true)
+  branchId    String?
+  createdAt   DateTime @default(now())
+  updatedAt   DateTime @updatedAt
+
+  @@index([branchId, isActive])
+}
+
+// ============ ENERGY TRACKING ============
+model EnergyReading {
+  id          String   @id @default(cuid())
+  readingDate DateTime
+  kwh         Float
+  cost        Int      // in paisa
+  meterReading Float?
+  notes       String?
+  branchId    String?
+  createdBy   String
+  createdAt   DateTime @default(now())
+
+  @@index([readingDate])
+  @@index([branchId])
+}
